@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  全站禁明文，只有教务主机放行 http：
+  学校 CAS 里给教务登记的应用入口是 http://jw.gzist.edu.cn/sso/lyiotlogin，
+  扫码登录最后一步必须按这个地址带 ticket 回调，否则 authorize 会回 unregistered。
+  该回调只携带一次性 ticket，且教务会立即 302 到 https。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">jw.gzist.edu.cn</domain>
+    </domain-config>
+</network-security-config>

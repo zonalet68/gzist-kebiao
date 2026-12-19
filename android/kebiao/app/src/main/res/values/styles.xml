@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 沿用系统主题，仅覆盖窗口背景：冷启动时直接是页面底色，避免白屏闪烁 -->
+    <!-- 无 ActionBar：界面自己画顶部行，省掉系统标题栏，课表能多显示一截 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_bg</item>
+    </style>
+</resources>

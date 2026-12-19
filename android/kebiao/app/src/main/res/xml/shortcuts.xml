@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 长按桌面图标的快捷方式（静态快捷方式，Android 7.1+ 由桌面读取） -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_share"
+        android:shortcutId="share"
+        android:shortcutShortLabel="@string/shortcut_share"
+        android:shortcutLongLabel="@string/shortcut_share_long">
+        <intent
+            android:action="com.gzist.kebiao.SHORTCUT"
+            android:targetPackage="com.gzist.kebiao"
+            android:targetClass="com.gzist.kebiao.MainActivity">
+            <extra
+                android:name="jump_target"
+                android:value="share" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_data"
+        android:shortcutId="data"
+        android:shortcutShortLabel="@string/shortcut_data"
+        android:shortcutLongLabel="@string/shortcut_data_long">
+        <intent
+            android:action="com.gzist.kebiao.SHORTCUT"
+            android:targetPackage="com.gzist.kebiao"
+            android:targetClass="com.gzist.kebiao.MainActivity">
+            <extra
+                android:name="jump_target"
+                android:value="data" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_code"
+        android:shortcutId="code"
+        android:shortcutShortLabel="@string/shortcut_code"
+        android:shortcutLongLabel="@string/shortcut_code_long">
+        <intent
+            android:action="com.gzist.kebiao.SHORTCUT"
+            android:targetPackage="com.gzist.kebiao"
+            android:targetClass="com.gzist.kebiao.MainActivity">
+            <extra
+                android:name="jump_target"
+                android:value="code" />
+        </intent>
+    </shortcut>
+</shortcuts>
