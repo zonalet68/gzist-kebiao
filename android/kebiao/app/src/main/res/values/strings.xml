@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">课表</string>
+    <string name="widget_small_desc">下节课与倒计时（2×2）</string>
+    <string name="widget_large_desc">今日课程表（4×4）</string>
+    <string name="widget_small_label">课表 · 下节课</string>
+    <string name="widget_large_label">课表 · 今日课程</string>
+    <string name="shortcut_share">分享课表</string>
+    <string name="shortcut_share_long">分享课表图片 / 导出日历</string>
+    <string name="shortcut_data">学习数据</string>
+    <string name="shortcut_data_long">课程统计 · 热力图 · 课时曲线</string>
+    <string name="shortcut_code">课表口令</string>
+    <string name="shortcut_code_long">导入同学发来的课表口令</string>
+</resources>

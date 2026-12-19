@@ -1,0 +1,27 @@
+# 真实凭据（绝不入库）
+login.ini
+config.json
+日志/
+
+# 不对外公开的内部文档
+说明.md
+
+# 签名密钥（泄露=别人可冒充发布更新）
+android/debug.keystore
+backup/**/debug.keystore
+
+# 个人课表数据
+课表_*.jpg
+课表.apk
+
+# 构建产物与缓存
+android/kebiao-v1.apk
+__pycache__/
+*.pyc
+chinese
+temp
+.DS_Store
+Thumbs.db
+发布包/
+日志/
+

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 长按快捷方式图标：学习数据（柱状图） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF5A9BF8"
+        android:pathData="M54,54m-48,0a48,48 0,1 1,96 0a48,48 0,1 1,-96 0" />
+    <!-- 三根柱子 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M33,58 L43,58 L43,76 L33,76 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M49,40 L59,40 L59,76 L49,76 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M65,50 L75,50 L75,76 L65,76 Z" />
+    <!-- 底线 -->
+    <path
+        android:pathData="M30,82 L78,82"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round" />
+</vector>

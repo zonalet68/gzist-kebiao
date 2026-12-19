@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gzist.kebiao"
+    android:versionCode="18"
+    android:versionName="3.15">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- target 33+ 上 SCHEDULE_EXACT_ALARM 默认不授予，改用安装即授予的 USE_EXACT_ALARM，
+         否则桌面组件的上下课边界刷新会退化成非精确闹钟，出现"下课不切换" -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- 上课自动静音只调整铃声/通知音量，不使用勿扰模式 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 倒计时通知以前台服务常驻，供 ColorOS 流体云等实时胶囊拾取 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Android 16 Live Updates：申请把常驻通知提升为实时活动（常量在 API 36 jar 中不存在，按字面量声明） -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- 开机后按本地缓存重排课前提醒/静音闹钟 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action
+                    android:name="android.intent.action.MAIN" />
+                <category
+                    android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 长按图标的快捷方式（静态快捷方式），内容见 res/xml/shortcuts.xml -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".MuteReceiver"
+            android:exported="false" />
+
+        <!--
+          桌面小组件：2x2 下节课倒计时 / 4x4 今日课程
+          exported 必须为 true：小部件列表由桌面(独立进程)枚举并向 Provider 广播，
+          部分 OEM 桌面(ColorOS / MIUI)会直接跳过非导出组件；label 决定列表中显示的名称
+        -->
+        <receiver
+            android:name=".WidgetSmall"
+            android:exported="true"
+            android:label="@string/widget_small_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_small_info" />
+        </receiver>
+
+        <receiver
+            android:name=".WidgetLarge"
+            android:exported="true"
+            android:label="@string/widget_large_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_large_info" />
+        </receiver>
+
+        <!-- 上课/下课边界触发组件刷新 -->
+        <receiver
+            android:name=".WidgetTickReceiver"
+            android:exported="false" />
+
+        <!-- 开机 / 覆盖安装后重排闹钟（系统会清空已排闹钟） -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 常驻倒计时通知：ColorOS 流体云/小米灵动岛等会优先拾取 ongoing 前台服务 -->
+        <service
+            android:name=".FluidCloudService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="class reminder countdown" />
+        </service>
+
+        <!-- 分享课表图片用, 不导出, 仅分享时临时授权 -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="com.gzist.kebiao.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>
