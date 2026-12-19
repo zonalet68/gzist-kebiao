@@ -49,3 +49,15 @@ App 使用纯 Java + Android 原生 API 构建界面，无 Gradle 工程、无�
 
 用法：
 
+```bash
+python 一键课表.py --login   # 扫码登录并出图
+python 一键课表.py           # 复用本地会话，直接出图
+python 一键课表.py --test    # 只校验会话，不弹码
+```
+
+## 许可
+
+本项目采用 [MIT License](LICENSE) 开源。
+
+Copyright (c) 2026 Cook (zonalet68)
+
