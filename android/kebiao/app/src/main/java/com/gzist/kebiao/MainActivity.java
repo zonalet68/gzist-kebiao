@@ -2295,7 +2295,7 @@ public class MainActivity extends Activity implements KbEngine.Callback {
                     .setNegativeButton("取消", null)
                     .show();
         }));
-        addRow(gCsv, actionRow("导入表格", "自动识别 CSV / Excel，落成一份新课表", v -> {
+        addRow(gCsv, actionRow("导入表格 / 日历", "自动识别 CSV / Excel / ICS，落成一份新课表", v -> {
             dlg.dismiss();
             importCsv();
         }));
@@ -2405,18 +2405,25 @@ public class MainActivity extends Activity implements KbEngine.Callback {
             try {
                 byte[] raw = readBytes(uri);
                 List<KbEngine.Course> list;
-                // xlsx 本质是 zip，头两字节固定是 PK；其余按 CSV/TSV 文本读
+                String name = "CSV 课表";
+                // xlsx 本质是 zip，头两字节固定是 PK；ICS 是纯文本日历；其余按 CSV/TSV 读
                 if (raw.length > 2 && raw[0] == 0x50 && raw[1] == 0x4B) {
                     list = KbXlsx.read(new java.io.ByteArrayInputStream(raw));
                 } else {
-                    list = KbCsv.parse(new String(raw, "UTF-8"));
+                    String txt = new String(raw, "UTF-8");
+                    if (txt.contains("BEGIN:VCALENDAR") || txt.contains("BEGIN:VEVENT")) {
+                        list = KbIcs.parse(txt);
+                        name = "ICS 课表";
+                    } else {
+                        list = KbCsv.parse(txt);
+                    }
                 }
                 if (list.isEmpty()) {
-                    Toast.makeText(this, "没有识别到课程，请确认表头含「课程名称 / 星期 / 节次」",
+                    Toast.makeText(this, "没有识别到课程：表格需含「课程名称 / 星期 / 节次」，ICS 需含 VEVENT",
                             Toast.LENGTH_LONG).show();
                     return;
                 }
-                applyCsv(list);
+                applyCsv(list, name);
             } catch (Exception e) {
                 Toast.makeText(this, "导入失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
             }
@@ -2531,17 +2538,17 @@ public class MainActivity extends Activity implements KbEngine.Callback {
     }
 
     /** 把解析出的课程落成一份新档案：不动现有课表，导入错了直接删掉即可 */
-    private void applyCsv(List<KbEngine.Course> list) {
+    private void applyCsv(List<KbEngine.Course> list, String name) {
         String user = pidUser(pid());
         if (user.isEmpty()) {
             JSONArray acc = getAccounts();
             if (acc.length() > 0) user = acc.optJSONObject(0).optString("u");
         }
         if (user.isEmpty()) {
-            Toast.makeText(this, "请先扫码登录一个账号，再导入 CSV", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "请先扫码登录一个账号，再导入课表", Toast.LENGTH_LONG).show();
             return;
         }
-        String id = createProfile(user, "CSV 课表");
+        String id = createProfile(user, name);
         prefs.edit().putString("active_profile", id).putString("active_user", user).apply();
 
         KbEngine.ScheduleResult r = new KbEngine.ScheduleResult();
