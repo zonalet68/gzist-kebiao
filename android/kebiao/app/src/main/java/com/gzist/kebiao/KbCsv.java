@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 课表 CSV 互通：导出成通用表头（WakeUp / Excel / WPS 都能识别），
+ * 课表 CSV 互通：导出成通用表头（Excel / WPS 都能识别），
  * 导入时按表头别名宽容匹配，不依赖列顺序。
  */
 final class KbCsv {

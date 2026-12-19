@@ -2270,7 +2270,7 @@ public class MainActivity extends Activity implements KbEngine.Callback {
         }));
 
         LinearLayout gCsv = addGroup(panel, "表格互通");
-        addRow(gCsv, actionRow("导出表格", "CSV / 原生 Excel，WakeUp、WPS 都能读", v -> {
+        addRow(gCsv, actionRow("导出表格", "CSV / 原生 Excel，Excel、WPS 都能直接打开", v -> {
             dlg.dismiss();
             new AlertDialog.Builder(this, Theme.dialogStyle())
                     .setTitle("导出表格")
@@ -2434,7 +2434,7 @@ public class MainActivity extends Activity implements KbEngine.Callback {
 
     private static final int REQ_CSV_IMPORT = 1004;
 
-    /** 导出 CSV：整学期课程，表头通用，WakeUp / Excel / WPS 都能吃 */
+    /** 导出 CSV：整学期课程，表头通用，Excel / WPS 都能吃 */
     private void exportCsv() {
         List<KbEngine.Course> all = semesterCourses();
         if (all.isEmpty() && lastKb != null) all = lastKb.courses;
@@ -2465,7 +2465,7 @@ public class MainActivity extends Activity implements KbEngine.Callback {
         }
     }
 
-    /** 导出原生 xlsx：Excel / WPS / WakeUp 都按表格读，不依赖 CSV 转码 */
+    /** 导出原生 xlsx：Excel / WPS 按表格直接读，不依赖 CSV 转码 */
     private void exportXlsx() {
         List<KbEngine.Course> all = semesterCourses();
         if (all.isEmpty() && lastKb != null) all = lastKb.courses;
