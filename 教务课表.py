@@ -3,7 +3,7 @@
 用法：python 教务课表.py         当前周
       python 教务课表.py 8       第8周
 """
-import os, re, sys, datetime, zlib, requests
+import os, re, sys, time, datetime, zlib, requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cas_qr
@@ -14,12 +14,14 @@ LOG_DIR = os.path.join(BASE_DIR, "日志")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 JW_BASE = "https://jw.gzist.edu.cn"
-SEM_START = datetime.date(2026, 8, 31)
+KB_URL = JW_BASE + "/jwglxt/kbcx/xskbcxMobile_cxXsKb.html"
+GNMKDM = "N2154"                          # 课表菜单号，缺了会被当非法请求
+SEM_START = datetime.date(2026, 8, 31)    # 兜底学期起始日（周一），仅反推失败时使用
 
-PERIOD_START = {1: "08:20", 2: "09:15", 3: "10:20", 4: "11:15",
-                5: "14:00", 6: "14:55", 7: "16:00", 8: "16:55", 9: "18:40"}
-PERIOD_END = {1: "09:05", 2: "10:00", 3: "11:05", 4: "12:00",
-              5: "14:45", 6: "15:40", 7: "16:45", 8: "17:40", 9: "20:00"}
+PERIOD_START = {1: "08:20", 2: "09:15", 3: "10:20", 4: "11:15", 5: "14:00",
+                6: "14:55", 7: "16:00", 8: "16:55", 9: "18:40", 10: "19:35"}
+PERIOD_END = {1: "09:05", 2: "10:00", 3: "11:05", 4: "12:00", 5: "14:45",
+              6: "15:40", 7: "16:45", 8: "17:40", 9: "19:25", 10: "20:00"}
 WEEK_CN = {1: "周一", 2: "周二", 3: "周三", 4: "周四", 5: "周五", 6: "周六", 7: "周日"}
 CARD_PALETTE = [(216,27,96),(123,31,162),(25,118,210),(0,131,143),(56,142,60),
                 (239,108,0),(216,67,21),(198,40,40),(85,139,47),(57,73,171),(109,76,65)]
@@ -45,21 +47,34 @@ def get_session():
     return s
 
 def current_xnm_xqm():
-    t = datetime.date.today()
-    if t.month >= 9: return str(t.year), "3"
-    elif t.month <= 2: return str(t.year-1), "3"
-    else: return str(t.year-1), "12"
+    """学年学期跟 cas_qr 保持一致（8月~次年1月=上学期）"""
+    return cas_qr.current_xnm_xqm()
 
-def fetch_kb(s, zs):
+def fetch_kb(s, zs=None):
+    """zs=None 拉整学期(kblx=2)，否则拉指定周(kblx=1)"""
     xnm, xqm = current_xnm_xqm()
-    form = {"xnm": xnm, "xqm": xqm, "doType": "app", "kblx": "1" if zs else "2"}
-    if zs: form["zs"] = str(zs)
-    r = s.post(f"{JW_BASE}/jwglxt/kbcx/xskbcxMobile_cxXsKb.html", data=form, timeout=20)
+    form = {"xnm": xnm, "xqm": xqm, "doType": "app", "xh": "", "gnmkdm": GNMKDM}
+    form.update({"zs": str(zs), "kblx": "1"} if zs else {"kblx": "2"})
+    r = s.post(KB_URL, data=form,
+               headers={"Referer": JW_BASE + "/jwglxt/xtgl/index_initMenu.html?jsdm=xs"},
+               timeout=20)
     if r.status_code != 200: raise RuntimeError(f"HTTP {r.status_code}")
     return r.json()
 
-def current_week():
-    return max(1, (datetime.date.today() - SEM_START).days // 7 + 1)
+def week_of(sem_start, today=None):
+    return max(1, ((today or datetime.date.today()) - sem_start).days // 7 + 1)
+
+def derive_sem_start(data, zs):
+    """用课程自带的实际上课日期反推学期第一周周一（换学期自动校正，无需改代码）"""
+    for k in (data.get("kbList") or []):
+        ds = str(k.get("dateDigitSeparator") or "").strip()
+        try: xqj = int(k.get("xqj") or 0)
+        except: xqj = 0
+        if len(ds) == 10 and 1 <= xqj <= 7:
+            try: d = datetime.date(int(ds[0:4]), int(ds[5:7]), int(ds[8:10]))
+            except ValueError: continue
+            return d - datetime.timedelta(days=xqj - 1) - datetime.timedelta(weeks=zs - 1)
+    return None
 
 # ==================== 解析 ====================
 def parse_kb(data):
@@ -85,7 +100,7 @@ def _wrap(draw, text, font, maxw):
         if cur: lines.append(cur)
     return lines or [""]
 
-def save_kb_image(courses, zs, out_path):
+def save_kb_image(courses, zs, out_path, sem_start=SEM_START):
     from PIL import Image, ImageDraw, ImageFont
     fp = next((p for p in FONT_CANDIDATES if os.path.exists(p)), None)
     if not fp: raise RuntimeError("找不到中文字体")
@@ -111,7 +126,7 @@ def save_kb_image(courses, zs, out_path):
     tw, dw, rh, gap = 42, 80, 94, 3
     W = mg*2 + tw + dw*7
     H = mg + th + hh + rh*mp + mg
-    monday = SEM_START + datetime.timedelta(weeks=zs-1)
+    monday = sem_start + datetime.timedelta(weeks=zs-1)
     img = Image.new("RGB", (W, H), (250, 250, 252))
     dr = ImageDraw.Draw(img)
     dr.text(((W - dr.textlength(f"第{zs}周课表", font=f_title))/2, mg), f"第{zs}周课表", fill=(40,40,40), font=f_title)
@@ -159,16 +174,39 @@ def save_kb_image(courses, zs, out_path):
 
 # ==================== main ====================
 def main():
-    zs = int(sys.argv[1]) if len(sys.argv) > 1 else current_week()
+    want = int(sys.argv[1]) if len(sys.argv) > 1 else None
     s = get_session()
-    print(f"[>] 获取第{zs}周课表...")
-    data = fetch_kb(s, zs)
+
+    sem = SEM_START
+    if want:
+        zs = want
+        print(f"[>] 获取第{zs}周课表...")
+        data = fetch_kb(s, zs)
+        real = derive_sem_start(data, zs)
+        if real: sem = real
+    else:
+        zs = week_of(SEM_START)
+        print(f"[>] 按兜底起始日算当前是第{zs}周，先拉一次...")
+        data = fetch_kb(s, zs)
+        real = derive_sem_start(data, zs)
+        if real and real != SEM_START:
+            sem = real
+            zs2 = week_of(sem)
+            print(f"[~] 用课程日期反推学期首周一={sem}，当前应为第{zs2}周")
+            if zs2 != zs:
+                time.sleep(1)          # 防连续请求触发风控
+                zs = zs2
+                data = fetch_kb(s, zs)
+        elif real:
+            sem = real
+        else:
+            print(f"[!] 接口未给课程日期，沿用兜底起始日 {sem}")
+
     xsxx, courses = parse_kb(data)
     who = xsxx.get("XM","") or xsxx.get("xm","")
     print(f"[✓] {who+' ' if who else ''}第{zs}周共{len(courses)}门课")
-    # ★ 改这里：输出到 BASE_DIR（日志的同级目录）
     out = os.path.join(BASE_DIR, f"课表_第{zs}周.jpg")
-    save_kb_image(courses, zs, out)
+    save_kb_image(courses, zs, out, sem)
     print(f"[✓] 图片已导出: {out}")
     try: os.startfile(out)
     except: pass

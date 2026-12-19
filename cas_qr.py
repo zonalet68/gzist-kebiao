@@ -3,10 +3,14 @@
 供 一键课表.py / 教务课表.py 调用
 """
 import json, os, re, socket, struct, sys, time, base64, requests
+from datetime import date
 
 CAS = "https://ids.gzist.edu.cn/lyuapServer"
 JW_BASE = "https://jw.gzist.edu.cn"
-SERVICE = JW_BASE + "/sso/lyiotlogin"
+# CAS 里给教务登记的是 http 入口（用 https 调 authorize 会回 unregistered），
+# 所以主用 http，失败再退 https（教务会 302 升级）
+SERVICE = "http://jw.gzist.edu.cn/sso/lyiotlogin"
+SERVICE_HTTPS = JW_BASE + "/sso/lyiotlogin"
 KEEP_COOKIES = ("JSESSIONID", "route", "_WEU")
 
 DESKTOP_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -115,7 +119,6 @@ class CasQrLogin:
         })
         self._modulus = None
         self.service = SERVICE
-        self._cas_cookies = {}
 
     def _json(self, resp, what):
         try: j = resp.json()
@@ -144,11 +147,12 @@ class CasQrLogin:
         except: pass
         return hdrs
 
-    def full_sso_url(self):
-        return CAS + "/login?service=" + requests.utils.quote(self.service, safe="")
+    def full_sso_url(self, service=None):
+        return CAS + "/login?service=" + requests.utils.quote(service or self.service, safe="")
 
-    def authorize(self, full_sso_url=None):
-        body = {"accessAppLoginUrl": self.service, "fullSsoUrl": full_sso_url or self.full_sso_url()}
+    def authorize(self, full_sso_url=None, service=None):
+        svc = service or self.service
+        body = {"accessAppLoginUrl": svc, "fullSsoUrl": full_sso_url or self.full_sso_url(svc)}
         return self._json(self.s.post(CAS + "/sso/cas/authorize", json=body, headers=self.token_headers(), timeout=self.timeout), "应用授权")
 
     def _remember_session(self, j):
@@ -158,22 +162,25 @@ class CasQrLogin:
         if sid:
             for path in ("/", "/lyuapServer"):
                 self.s.cookies.set("SSO_SESSION", sid, domain="ids.gzist.edu.cn", path=path)
-        self._cas_cookies = {k: v for k, v in self.s.cookies.get_dict().items()}
 
     def session_from_ticket(self, ticket):
         text = str(ticket).strip()
         m = re.search(r"[?&](?:ticket|code)=([^&#]+)", text)
         t = requests.utils.unquote(m.group(1)) if m else text
-        s = requests.Session()
-        s.headers.update({"User-Agent": DESKTOP_UA, "Accept": "*/*"})
-        r = s.get(self.service + "?ticket=" + t, timeout=self.timeout, allow_redirects=True)
-        if r.status_code != 200: raise CasError("换教务session失败: HTTP %s" % r.status_code)
-        keep = {k: v for k, v in s.cookies.get_dict().items() if k in KEEP_COOKIES}
-        if not keep: raise CasError("换教务session失败: 没拿到JSESSIONID")
-        return keep
-
-    def cas_cookies(self):
-        return self._cas_cookies if self._cas_cookies else {k: v for k, v in self.s.cookies.get_dict().items()}
+        last = ""
+        for svc in (self.service, SERVICE_HTTPS):
+            s = requests.Session()
+            s.headers.update({"User-Agent": DESKTOP_UA, "Accept": "*/*"})
+            try:
+                r = s.get(svc + "?ticket=" + t, timeout=self.timeout, allow_redirects=True)
+            except Exception as e:
+                last = "%s: %s" % (svc, e)
+                continue
+            keep = {k: v for k, v in s.cookies.get_dict().items() if k in KEEP_COOKIES}
+            if r.status_code == 200 and keep:
+                return keep
+            last = "%s: HTTP %s, cookies=%s" % (svc, r.status_code, list(keep))
+        raise CasError("换教务session失败（%s）" % last)
 
     # ---------------- 扫码 ----------------
     def qr_gen(self):
@@ -227,7 +234,13 @@ class CasQrLogin:
                     data = d
                     break
                 if state == "fail":
-                    return None, "扫码失败: %s" % (d.get("resultDesc") or "二维码已失效")
+                    desc = str(d.get("resultDesc") or "")
+                    if time.time() < end:
+                        log("  [~] 二维码已失效(%s), 自动换新码" % (desc or "服务端判定"))
+                        time.sleep(1.5)
+                        self.s.cookies.clear()
+                        break
+                    return None, "扫码失败: %s" % (desc or "二维码已失效")
                 desc = str(d.get("resultDesc") or "")
                 if desc and desc != last_desc:
                     last_desc = desc
@@ -244,49 +257,45 @@ class CasQrLogin:
             if not temp_pwd:
                 return None, "扫码结果里没有临时密码"
             log("  [+] 扫码成功, 正在换票...")
-            self.login_temp_pwd(temp_pwd)
-            full = str(data.get("fullSsoUrl") or "") or self.full_sso_url()
-            ad = (self.authorize(full) or {}).get("data") or {}
-            code = ad.get("authorizeCode") or ""
+            try:
+                self.login_temp_pwd(temp_pwd)
+            except CasError as e:
+                msg = str(e)
+                # tempPwd 一次性且短时：扫慢了、或在企业微信里点开链接被浏览器消费掉都会失效。
+                # 这种情况换一张新码继续等，不要直接判死。
+                if ("失效" in msg or "过期" in msg) and time.time() < end:
+                    log("  [~] 这张码的临时密码已过期, 自动换新码")
+                    time.sleep(1.5)
+                    self.s.cookies.clear()
+                    continue
+                return None, msg
+
+            ad, code = {}, ""
+            for svc in (self.service, SERVICE_HTTPS):
+                full = str(data.get("fullSsoUrl") or "") if svc == self.service else ""
+                ad = (self.authorize(full or None, svc) or {}).get("data") or {}
+                code = ad.get("authorizeCode") or ""
+                if code:
+                    break
             if not code:
                 return None, "扫码后未授权: %s" % (ad.get("resultType") or ad.get("resultDesc"))
             cookies = self.session_from_ticket(code)
             return cookies, "qr"
         return None, "等待超时"
 
-    def resume(self, cas_cookies):
-        if not cas_cookies:
-            raise CasError("无 CAS cookies")
-        s = requests.Session()
-        s.headers.update(self.s.headers)
-        s.cookies.update(cas_cookies)
-        body = {"accessAppLoginUrl": self.service, "fullSsoUrl": self.full_sso_url()}
-        try:
-            r = s.post(CAS + "/sso/cas/authorize", json=body, headers=self.token_headers(), timeout=self.timeout)
-            j = r.json()
-        except Exception as e:
-            raise CasError("静默续期失败: %s" % e)
-        ad = j.get("data") or {}
-        code = ad.get("authorizeCode") or ""
-        if not code:
-            raise CasError("静默续期未授权: %s" % (ad.get("resultType") or ad.get("resultDesc")))
-        jw_s = requests.Session()
-        jw_s.headers.update({"User-Agent": DESKTOP_UA})
-        r2 = jw_s.get(self.service + "?ticket=" + code, timeout=self.timeout, allow_redirects=True)
-        if r2.status_code != 200:
-            raise CasError("换教务session失败: HTTP %s" % r2.status_code)
-        return jw_s
-
 # ==================== 模块级对外接口（供教务课表.py调用） ====================
+
+def current_xnm_xqm():
+    """学年学期自动推导（8月~次年1月=上学期 xqm=3；2~7月=下学期 xqm=12）"""
+    t = date.today()
+    if t.month >= 8: return str(t.year), "3"
+    if t.month == 1: return str(t.year - 1), "3"
+    return str(t.year - 1), "12"
 
 def verify_session(s):
     """校验教务会话是否有效"""
     try:
-        from datetime import date
-        t = date.today()
-        if t.month >= 8: xnm, xqm = str(t.year), "3"
-        elif t.month == 1: xnm, xqm = str(t.year - 1), "3"
-        else: xnm, xqm = str(t.year - 1), "12"
+        xnm, xqm = current_xnm_xqm()
         r = s.post(f"{JW_BASE}/jwglxt/kbcx/xskbcxMobile_cxXsKb.html",
                    data={"xnm": xnm, "xqm": xqm, "doType": "app", "kblx": "2"}, timeout=8)
         if r.status_code == 200:
@@ -298,25 +307,6 @@ def verify_session(s):
         return False, "课表接口校验失败"
     except Exception as e:
         return False, str(e)
-
-def load_cas_cookies():
-    LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "日志")
-    path = os.path.join(LOG_DIR, "cas_session.json")
-    if not os.path.exists(path): return None
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except: return None
-
-def save_cas_cookies(cookies):
-    LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "日志")
-    os.makedirs(LOG_DIR, exist_ok=True)
-    path = os.path.join(LOG_DIR, "cas_session.json")
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cookies, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print(f"[!] CAS cookies 保存失败: {e}")
 
 def load_jw_session():
     LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "日志")
