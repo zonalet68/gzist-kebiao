@@ -57,7 +57,9 @@ python 一键课表.py --test    # 只校验会话，不弹码
 
 ## 许可
 
-本项目采用 [MIT License](LICENSE) 开源。
+本项目采用 [GPL-3.0](LICENSE)（GNU General Public License v3.0）开源。
 
 Copyright (c) 2026 Cook (zonalet68)
+
+可以自由使用、修改、再分发，但分发修改版或二进制（含 APK）时必须同时提供完整源码，并以同一许可证授权。Release 页面自动附带的 `Source code` 压缩包即为对应源码。
 
