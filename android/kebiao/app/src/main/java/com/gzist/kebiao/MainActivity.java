@@ -116,7 +116,11 @@ public class MainActivity extends Activity implements KbEngine.Callback {
     }
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    /**
+     * 后台任务池：登录轮询最长会占线程 300 秒，若用单线程，
+     * 期间点「同步课表」只会排队（表现为点了没反应 / 一直转圈），因此不能是单线程。
+     */
+    private final ExecutorService executor = Executors.newFixedThreadPool(3);
 
     private SharedPreferences prefs;
     private KbEngine engine;
@@ -916,6 +920,7 @@ public class MainActivity extends Activity implements KbEngine.Callback {
     private void switchProfile(String id) {
         if (id.equals(pid())) return;
         Reminders.clearScheduleState(this);
+        weekLoading = false;      // 上一份课表可能还有任务在跑，别把新一轮同步卡住
         prefs.edit().putString("active_profile", id)
                 .putString("active_user", pidUser(id)).apply();
         homeWeek = prefs.getInt("home_week_" + id, 0);
@@ -1258,6 +1263,15 @@ public class MainActivity extends Activity implements KbEngine.Callback {
         }
         weekLoading = true;
         tvStatus.setText("正在拉取整学期课表...");
+        Diag.log("同步开始 pid=" + pid + " 学号=" + user + " cookies=" + !cookies.isEmpty());
+        // 兜底：无论网络卡住还是任务排队，90 秒后一定结束转圈，不留「假同步中」
+        mainHandler.postDelayed(() -> {
+            if (weekLoading) {
+                weekLoading = false;
+                tvStatus.setText("同步超时，请检查网络后重试");
+                Diag.log("同步超时：90 秒无结果");
+            }
+        }, 90000);
         executor.execute(() -> {
             try {
                 engine.setJwCookies(jsonToMap(cookies));
