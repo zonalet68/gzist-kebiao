@@ -213,11 +213,59 @@ public class KbWidgetProvider extends AppWidgetProvider {
 
     // ==================== 渲染 ====================
 
-    private static PendingIntent openIntent(Context ctx) {
+    private static PendingIntent openIntent(Context ctx, boolean openDay) {
         Intent i = new Intent(ctx, MainActivity.class);
         i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(ctx, 0, i,
+        if (openDay) i.putExtra("open_day", true);
+        return PendingIntent.getActivity(ctx, openDay ? 1 : 0, i,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** 有没有精确闹钟权限（Android 12+ 需要用户在系统设置里允许） */
+    private static boolean canExact(Context ctx) {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            return am != null && am.canScheduleExactAlarms();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String hhmm(long ms) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        return String.format(java.util.Locale.US, "%02d:%02d",
+                c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE));
+    }
+
+    /**
+     * 倒计时：默认显示到秒；用户关了「秒级倒计时」就只显示「约 N 分钟」。
+     * 没有精确闹钟权限且距边界不足 15 分钟时，直接显示具体时刻，
+     * 避免系统延后刷新把倒计时走成负数。
+     */
+    private static void countdown(Context ctx, RemoteViews rv, long targetMs) {
+        long now = System.currentTimeMillis();
+        long diff = Math.max(0, targetMs - now);
+        boolean seconds = prefs(ctx).getBoolean("widget_seconds", true);
+        if (!canExact(ctx) && diff <= 15 * 60_000L) {
+            rv.setChronometer(R.id.tv_count, SystemClock.elapsedRealtime() + diff, "%s", false);
+            rv.setTextViewText(R.id.tv_count, hhmm(targetMs));
+            return;
+        }
+        if (!seconds) {
+            rv.setChronometer(R.id.tv_count, SystemClock.elapsedRealtime() + diff, "%s", false);
+            rv.setTextViewText(R.id.tv_count, Math.max(0, (diff + 59999) / 60000) + " 分钟");
+            return;
+        }
+        rv.setChronometer(R.id.tv_count, SystemClock.elapsedRealtime() + diff, "%s", true);
+        rv.setChronometerCountDown(R.id.tv_count, true);
+    }
+
+    /** 组件配色：跟随应用，或用户在设置里指定的主题 */
+    private static void paint(Context ctx, RemoteViews rv) {
+        Theme.initFor(ctx, Theme.widgetTheme(ctx));
+        rv.setTextColor(R.id.tv_count, Theme.accent());
     }
 
     private static RemoteViews build(Context ctx, int layout) {
@@ -227,7 +275,8 @@ public class KbWidgetProvider extends AppWidgetProvider {
 
     private static RemoteViews small(Context ctx, Snapshot s) {
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_small);
-        rv.setOnClickPendingIntent(R.id.widget_root, openIntent(ctx));
+        rv.setOnClickPendingIntent(R.id.widget_root, openIntent(ctx, true));
+        paint(ctx, rv);
 
         if (!s.hasData) {
             rv.setTextViewText(R.id.tv_title, "课表");
@@ -252,7 +301,7 @@ public class KbWidgetProvider extends AppWidgetProvider {
             rv.setTextViewText(R.id.tv_count_label, "距下课");
             rv.setViewVisibility(R.id.tv_count_label, View.VISIBLE);
             rv.setViewVisibility(R.id.tv_count, View.VISIBLE);
-            chrono(rv, SystemClock.elapsedRealtime() + (cur.endMs - now));
+            countdown(ctx, rv, cur.endMs);
         } else if (next != null) {
             rv.setTextViewText(R.id.tv_title, "下节课 · " + DAY[s.today]);
             rv.setTextViewText(R.id.tv_name, next.name);
@@ -260,7 +309,7 @@ public class KbWidgetProvider extends AppWidgetProvider {
             rv.setTextViewText(R.id.tv_count_label, "距上课");
             rv.setViewVisibility(R.id.tv_count_label, View.VISIBLE);
             rv.setViewVisibility(R.id.tv_count, View.VISIBLE);
-            chrono(rv, SystemClock.elapsedRealtime() + (next.startMs - now));
+            countdown(ctx, rv, next.startMs);
         } else {
             rv.setTextViewText(R.id.tv_title, "第" + s.week + "周 · " + DAY[s.today]);
             rv.setTextViewText(R.id.tv_name, s.items.isEmpty() ? "今天没有课" : "今天已下课");
@@ -271,14 +320,10 @@ public class KbWidgetProvider extends AppWidgetProvider {
         return rv;
     }
 
-    private static void chrono(RemoteViews rv, long base) {
-        rv.setChronometer(R.id.tv_count, base, "%s", true);
-        rv.setChronometerCountDown(R.id.tv_count, true);
-    }
-
     private static RemoteViews large(Context ctx, Snapshot s) {
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_large);
-        rv.setOnClickPendingIntent(R.id.widget_root, openIntent(ctx));
+        rv.setOnClickPendingIntent(R.id.widget_root, openIntent(ctx, true));
+        paint(ctx, rv);
 
         if (!s.hasData) {
             rv.setTextViewText(R.id.tv_week, "课表");

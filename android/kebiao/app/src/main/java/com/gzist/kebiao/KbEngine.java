@@ -135,6 +135,34 @@ public class KbEngine {
         return c.get(Calendar.DAY_OF_WEEK) == Calendar.MONDAY && y >= 2020 && y <= 2100;
     }
 
+    /** 清掉推算过的学期起始日，下次同步按课程日期重新推算 */
+    public static synchronized void clearSemStart(Context ctx) {
+        semMsCache = 0;
+        if (ctx != null) {
+            ctx.getSharedPreferences(Str.prefs(), Context.MODE_PRIVATE)
+                    .edit().remove(KEY_SEM_START).apply();
+        }
+        semMsCache = defaultSemStartMs();
+    }
+
+    /** 指定日期属于第几周（与学期起始日对齐，最小为 1） */
+    public static int weekOfDate(long ms) {
+        Calendar a = Calendar.getInstance();
+        a.setTimeInMillis(semStartMs());
+        a.set(Calendar.HOUR_OF_DAY, 0);
+        a.set(Calendar.MINUTE, 0);
+        a.set(Calendar.SECOND, 0);
+        a.set(Calendar.MILLISECOND, 0);
+        Calendar b = Calendar.getInstance();
+        b.setTimeInMillis(ms);
+        b.set(Calendar.HOUR_OF_DAY, 0);
+        b.set(Calendar.MINUTE, 0);
+        b.set(Calendar.SECOND, 0);
+        b.set(Calendar.MILLISECOND, 0);
+        long days = Math.round((b.getTimeInMillis() - a.getTimeInMillis()) / 86400000.0);
+        return Math.max(1, (int) Math.floor(days / 7.0) + 1);
+    }
+
     /**
      * 拉整学期（一次请求，不带 zs）：返回全学期课程 + 教务本周 + 学期起始日。
      * 本地再按 zcd 拆成每周，全部写进缓存，切周就不再请求教务了。

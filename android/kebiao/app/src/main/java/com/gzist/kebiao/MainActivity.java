@@ -128,7 +128,10 @@ public class MainActivity extends Activity implements KbEngine.Callback {
     private int homeWeek = 0;      // 按学期起始日 + 今天自动匹配的本周（提醒只对齐这一周）
     private KbEngine.ScheduleResult lastKb = null;   // 最近一次渲染的课表（供开关重排闹钟）
     /** 长按图标快捷方式待执行的动作（课表加载完成后触发） */
+    /** 长按图标快捷方式待执行动作 */
     private String pendingShortcut;
+    /** 从桌面组件点进来时待展开的单日视图 */
+    private boolean pendingDayView;
     private boolean weekLoading = false;
     private ScrollView sv;
     private float downY;
@@ -158,6 +161,7 @@ public class MainActivity extends Activity implements KbEngine.Callback {
         CrashGuard.install(this);
         prefs = getSharedPreferences(PREFS, 0);
         pendingShortcut = shortcutOf(getIntent());
+        pendingDayView = getIntent() != null && getIntent().getBooleanExtra("open_day", false);
         CrashGuard.noticeIfRecovered(this);
         KbEngine.loadSemStart(this);   // 加载本地缓存的学期起始日（首次用兜底值）
         Theme.init(this);
@@ -379,13 +383,23 @@ public class MainActivity extends Activity implements KbEngine.Callback {
         slideInDir = 0;
         schedulePanel.setTranslationX(0);
         schedulePanel.setAlpha(1f);
-        if (dir == 0) return;
+        if (dir == 0 || !animatorEnabled()) return;
         float w = Math.max(schedulePanel.getWidth(), dp(160));
         weekAnimating = true;
         schedulePanel.setTranslationX(dir > 0 ? w * 0.28f : -w * 0.28f);
         schedulePanel.setAlpha(0.25f);
         schedulePanel.animate().translationX(0).alpha(1f).setDuration(190)
                 .withEndAction(() -> weekAnimating = false).start();
+    }
+
+    /** 尊重系统「动画程序时长缩放 = 关闭」：关闭后不做切页/回弹动画 */
+    private boolean animatorEnabled() {
+        try {
+            return Settings.Global.getFloat(getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f;
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     /**
@@ -2260,6 +2274,40 @@ public class MainActivity extends Activity implements KbEngine.Callback {
                     editClientIp();
                 }));
 
+        // ---- 账号与学期：集中展示，不用各处翻 ----
+        LinearLayout gInfo = addGroup(panel, "账号与学期");
+        String infoUser = pidUser(activePid);
+        addRow(gInfo, infoRow("账号", infoUser.isEmpty() ? "未登录" : infoUser));
+        addRow(gInfo, infoRow("当前课表", activePid.isEmpty() ? "还没有保存的课表" : pname(activePid)));
+        addRow(gInfo, infoRow("本周", homeWeek > 0 ? "第 " + homeWeek + " 周" : "尚未同步"));
+        addRow(gInfo, infoRow("学期起算日", new SimpleDateFormat("yyyy/MM/dd", Locale.US)
+                .format(new Date(KbEngine.semStartMs()))));
+        addRow(gInfo, actionRow("按日期查看", "点开某一天，只看当天的课", v -> {
+            dlg.dismiss();
+            showDayView();
+        }));
+        addRow(gInfo, actionRow("重新推算学期起算日", "课表周次不对时用：清掉缓存，下次同步按课程日期重算",
+                v -> {
+                    dlg.dismiss();
+                    KbEngine.clearSemStart(this);
+                    prefs.edit().putBoolean("need_resync", true).apply();
+                    Toast.makeText(this, "已清除起算日缓存，请点「拉取整学期课表」重新同步",
+                            Toast.LENGTH_LONG).show();
+                }));
+
+        // ---- 外观：六套主题 + 组件配色 ----
+        LinearLayout gLook = addGroup(panel, "外观");
+        addRow(gLook, actionRow("应用主题", "当前：" + Theme.NAMES[Theme.index()], v -> {
+            dlg.dismiss();
+            showThemeDialog();
+        }));
+        int wt = Theme.widgetTheme(this);
+        addRow(gLook, actionRow("桌面组件配色", wt == 0 ? "跟随应用主题"
+                : ("独立：" + Theme.NAMES[Math.min(Theme.NAMES.length - 1, wt - 1)]), v -> {
+            dlg.dismiss();
+            showWidgetThemeDialog();
+        }));
+
         LinearLayout gShare = addGroup(panel, "分享与导出");
         addRow(gShare, actionRow("分享 / 导出", "课表图片 · 日历文件", v -> {
             dlg.dismiss();
@@ -2312,7 +2360,200 @@ public class MainActivity extends Activity implements KbEngine.Callback {
                     }
                 }));
 
+        LinearLayout gWidget = addGroup(panel, "桌面组件");
+        addRow(gWidget, switchRow("秒级倒计时", "关闭后只显示「约 N 分钟」，更省电",
+                prefs.getBoolean("widget_seconds", true), (b, on) -> {
+                    prefs.edit().putBoolean("widget_seconds", on).apply();
+                    KbWidgetProvider.refreshAll(this);
+                }));
+
         dlg.show();
+    }
+
+    /** 只读信息行：左边标题，右边值（账号 / 学期信息集中展示用） */
+    private LinearLayout infoRow(String title, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(44));
+        row.setPadding(dp(2), dp(8), 0, dp(8));
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(14);
+        t.setTextColor(Theme.sub());
+        row.addView(t, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView v = new TextView(this);
+        v.setText(value == null || value.isEmpty() ? "—" : value);
+        v.setTextSize(13);
+        v.setTextColor(Theme.text());
+        v.setGravity(Gravity.END);
+        v.setSingleLine(true);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        v.setMaxWidth(dp(200));
+        row.addView(v);
+        return row;
+    }
+
+    /** 六套主题选择，选中后整页重建 */
+    private void showThemeDialog() {
+        String[] items = new String[Theme.NAMES.length];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = (i == Theme.index() ? "✓ " : "    ") + Theme.NAMES[i];
+        }
+        new AlertDialog.Builder(this, Theme.dialogStyle())
+                .setTitle("应用主题")
+                .setItems(items, (d, w) -> {
+                    if (w == Theme.index()) return;
+                    Theme.setIndex(this, w);
+                    recreate();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 桌面组件配色：跟随应用 / 独立指定 */
+    private void showWidgetThemeDialog() {
+        int cur = Theme.widgetTheme(this);
+        String[] items = new String[Theme.NAMES.length + 1];
+        items[0] = (cur == 0 ? "✓ " : "    ") + "跟随应用主题";
+        for (int i = 0; i < Theme.NAMES.length; i++) {
+            items[i + 1] = (cur == i + 1 ? "✓ " : "    ") + Theme.NAMES[i];
+        }
+        new AlertDialog.Builder(this, Theme.dialogStyle())
+                .setTitle("桌面组件配色")
+                .setItems(items, (d, w) -> {
+                    Theme.setWidgetTheme(this, w);
+                    KbWidgetProvider.refreshAll(this);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 按日期查看：逐日浏览，只列当天的课；数据取自整学期缓存，不联网 */
+    private void showDayView() {
+        final List<KbEngine.Course> all = semesterCourses();
+        if (all.isEmpty()) {
+            Toast.makeText(this, "还没有整学期缓存，请先「拉取整学期课表」", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final Calendar cur = Calendar.getInstance();
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(6), dp(18), dp(8));
+
+        final TextView tvDate = new TextView(this);
+        tvDate.setTextSize(16);
+        tvDate.setTypeface(Typeface.DEFAULT_BOLD);
+        tvDate.setTextColor(Theme.text());
+        tvDate.setGravity(Gravity.CENTER);
+        panel.addView(tvDate);
+
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setPadding(0, dp(8), 0, dp(4));
+        TextView prev = new TextView(this);
+        prev.setText("‹ 前一天");
+        prev.setTextSize(13);
+        prev.setTextColor(Theme.accent());
+        prev.setGravity(Gravity.CENTER);
+        prev.setPadding(0, dp(8), 0, dp(8));
+        ripple(prev);
+        TextView todayBtn = new TextView(this);
+        todayBtn.setText("今天");
+        todayBtn.setTextSize(13);
+        todayBtn.setTextColor(Theme.accent());
+        todayBtn.setGravity(Gravity.CENTER);
+        TextView next = new TextView(this);
+        next.setText("后一天 ›");
+        next.setTextSize(13);
+        next.setTextColor(Theme.accent());
+        next.setGravity(Gravity.CENTER);
+        next.setPadding(0, dp(8), 0, dp(8));
+        ripple(todayBtn);
+        ripple(next);
+        nav.addView(prev, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        nav.addView(todayBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        nav.addView(next, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        panel.addView(nav);
+
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(list);
+        panel.addView(sc, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(260)));
+
+        final Runnable render = () -> {
+            tvDate.setText(new SimpleDateFormat("yyyy/MM/dd", Locale.US).format(cur.getTime())
+                    + " · " + dayName(cur));
+            list.removeAllViews();
+            int dow = ((cur.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1;
+            int week = KbEngine.weekOfDate(cur.getTimeInMillis());
+            List<KbEngine.Course> day = new ArrayList<>();
+            for (KbEngine.Course c : all) {
+                if (c == null || c.day != dow) continue;
+                java.util.TreeSet<Integer> ws = Ics.weeksOf(c.zcd);
+                if (ws.isEmpty() || ws.contains(week)) day.add(c);
+            }
+            Collections.sort(day, (a, b) -> a.start - b.start);
+            if (day.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText("这天没有课");
+                empty.setTextSize(13);
+                empty.setTextColor(Theme.sub());
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(0, dp(24), 0, dp(24));
+                list.addView(empty);
+                return;
+            }
+            for (KbEngine.Course c : day) {
+                LinearLayout item = new LinearLayout(this);
+                item.setOrientation(LinearLayout.VERTICAL);
+                item.setPadding(dp(4), dp(8), dp(4), dp(8));
+                TextView t = new TextView(this);
+                t.setText(Reminders.PERIOD_START[c.start] + "-" + Reminders.PERIOD_END[c.end]
+                        + "  " + c.name);
+                t.setTextSize(14);
+                t.setTextColor(Theme.text());
+                t.setTypeface(Typeface.DEFAULT_BOLD);
+                item.addView(t);
+                StringBuilder info = new StringBuilder("第 " + c.start + "-" + c.end + " 节");
+                if (!c.room.isEmpty()) info.append(" · ").append(c.room);
+                if (!c.teacher.isEmpty()) info.append(" · ").append(c.teacher);
+                TextView d = new TextView(this);
+                d.setText(info);
+                d.setTextSize(11);
+                d.setTextColor(Theme.sub());
+                d.setPadding(0, dp(2), 0, 0);
+                item.addView(d);
+                list.addView(item);
+            }
+        };
+        prev.setOnClickListener(v -> {
+            cur.add(Calendar.DAY_OF_YEAR, -1);
+            render.run();
+        });
+        next.setOnClickListener(v -> {
+            cur.add(Calendar.DAY_OF_YEAR, 1);
+            render.run();
+        });
+        todayBtn.setOnClickListener(v -> {
+            Calendar t = Calendar.getInstance();
+            cur.set(t.get(Calendar.YEAR), t.get(Calendar.MONTH), t.get(Calendar.DAY_OF_MONTH));
+            render.run();
+        });
+        render.run();
+
+        new AlertDialog.Builder(this, Theme.dialogStyle())
+                .setView(panel)
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private String dayName(Calendar d) {
+        String[] names = {"", "周一", "周二", "周三", "周四", "周五", "周六", "周日"};
+        return names[((d.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1];
     }
 
     // ==================== 备份导出 / 导入（多课表互通） ====================
@@ -2597,8 +2838,9 @@ public class MainActivity extends Activity implements KbEngine.Callback {
 
     /** 分组卡片：小标题 + 圆角卡片容器 */
     private LinearLayout addGroup(LinearLayout panel, String title) {
-        panel.addView(sectionTitle(title));
-        LinearLayout box = new LinearLayout(this);
+        final TextView head = sectionTitle(title + "  ▾");
+        panel.addView(head);
+        final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Theme.card());
@@ -2606,6 +2848,14 @@ public class MainActivity extends Activity implements KbEngine.Callback {
         box.setBackground(bg);
         box.setPadding(dp(12), dp(2), dp(12), dp(2));
         panel.addView(box);
+        // 点小标题折叠/展开这一组，面板太长时可以先把不看的收起来
+        head.setMinimumHeight(dp(40));
+        head.setOnClickListener(v -> {
+            boolean show = box.getVisibility() != View.VISIBLE;
+            box.setVisibility(show ? View.VISIBLE : View.GONE);
+            head.setText(title + (show ? "  ▾" : "  ▸"));
+        });
+        ripple(head);
         return box;
     }
 
@@ -2944,6 +3194,11 @@ public class MainActivity extends Activity implements KbEngine.Callback {
         maybeAskPromotedPermission();
         // 长按图标的快捷方式（分享 / 学习数据 / 口令）在此刻才弹出，此时数据已就绪
         runShortcut();
+        // 从桌面组件点进来：直接展开当天的单日视图
+        if (pendingDayView) {
+            pendingDayView = false;
+            showDayView();
+        }
     }
 
     /** 课前提醒说明 + 通知权限申请（只问一次） */
@@ -3145,20 +3400,31 @@ public class MainActivity extends Activity implements KbEngine.Callback {
                 ssb.setSpan(new StyleSpan(Typeface.BOLD), badgeStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 ssb.setSpan(new RelativeSizeSpan(0.8f), badgeStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
-            StringBuilder info = new StringBuilder("@");
-            if (!c.campus.isEmpty()) info.append(c.campus);
-            if (!c.room.isEmpty()) {
-                if (!c.campus.isEmpty()) info.append(" ");
-                info.append(c.room);
-            }
-            int infoStart = ssb.length();
-            ssb.append("\n").append(info);
-            ssb.setSpan(new RelativeSizeSpan(0.85f), infoStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            // 两节以上的卡片空间够，补一行教师，减少点进详情才能看到的信息
-            if ((c.end - c.start + 1) >= 2 && !c.teacher.trim().isEmpty()) {
-                int tStart = ssb.length();
-                ssb.append("\n").append(c.teacher.trim());
-                ssb.setSpan(new RelativeSizeSpan(0.76f), tStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            boolean narrow = dayW < dp(56);
+            if (narrow) {
+                // 窄列放不下课名 + 校区 + 教室 + 教师：优先露出房号，完整地点点开详情看
+                if (!c.room.isEmpty()) {
+                    int rs = ssb.length();
+                    ssb.append("\n").append(c.room);
+                    ssb.setSpan(new StyleSpan(Typeface.BOLD), rs, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    ssb.setSpan(new RelativeSizeSpan(0.92f), rs, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            } else {
+                StringBuilder info = new StringBuilder("@");
+                if (!c.campus.isEmpty()) info.append(c.campus);
+                if (!c.room.isEmpty()) {
+                    if (!c.campus.isEmpty()) info.append(" ");
+                    info.append(c.room);
+                }
+                int infoStart = ssb.length();
+                ssb.append("\n").append(info);
+                ssb.setSpan(new RelativeSizeSpan(0.85f), infoStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                // 两节以上的卡片空间够，补一行教师，减少点进详情才能看到的信息
+                if ((c.end - c.start + 1) >= 2 && !c.teacher.trim().isEmpty()) {
+                    int tStart = ssb.length();
+                    ssb.append("\n").append(c.teacher.trim());
+                    ssb.setSpan(new RelativeSizeSpan(0.76f), tStart, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
             }
             card.setText(ssb);
             card.setTextSize(10.5f);
@@ -3175,6 +3441,7 @@ public class MainActivity extends Activity implements KbEngine.Callback {
             card.setBackground(bg);
             final KbEngine.Course fc = c;
             card.setOnClickListener(v -> {
+                card.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 // 按压反馈：临时加亮边框，不覆盖卡片彩色背景
                 bg.setStroke(dp(2), Theme.accent());
                 card.invalidate();
