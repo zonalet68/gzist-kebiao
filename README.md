@@ -23,7 +23,7 @@ App 使用纯 Java + Android 原生 API 构建界面，无 Gradle 工程、无�
 
 - 最低系统：Android 7.0（API 24），编译目标 API 36
 - 当前版本 3.18，`versionCode = 21`
-- 安装包 MD5：`D9F5F766E03EB7B65F4E2875314ED644`
+- 安装包 MD5：`3ECEBF6F002900B0F55111C178F0A440`
 - 安装包内置签名校验，被二次打包重签的版本无法启动，也无法与正版互相覆盖
 
 ## 功能

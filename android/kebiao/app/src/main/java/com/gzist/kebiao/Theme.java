@@ -45,14 +45,9 @@ final class Theme {
         applyMode(ctx);
     }
 
-    /** 桌面组件用：themeOverride<=0 表示跟随应用主题 */
-    static void initFor(Context ctx, int themeOverride) {
-        if (themeOverride > 0) {
-            index = clamp(themeOverride - 1);
-        } else {
-            init(ctx);
-        }
-        applyMode(ctx);
+    /** 指定主题的强调色：组件独立配色时不污染 App 当前主题 */
+    static int accentFor(int themeIdx) {
+        return ACCENT[clamp(themeIdx)][dark ? 1 : 0];
     }
 
     private static void applyMode(Context ctx) {

@@ -262,10 +262,11 @@ public class KbWidgetProvider extends AppWidgetProvider {
         rv.setChronometerCountDown(R.id.tv_count, true);
     }
 
-    /** 组件配色：跟随应用，或用户在设置里指定的主题 */
+    /** 组件配色：跟随应用，或用户在设置里指定的主题（只影响组件文字色，不改 App 主题） */
     private static void paint(Context ctx, RemoteViews rv) {
-        Theme.initFor(ctx, Theme.widgetTheme(ctx));
-        rv.setTextColor(R.id.tv_count, Theme.accent());
+        Theme.init(ctx);                 // 只取深浅模式，不切换 App 主题
+        int sel = Theme.widgetTheme(ctx);
+        rv.setTextColor(R.id.tv_count, sel > 0 ? Theme.accentFor(sel - 1) : Theme.accent());
     }
 
     private static RemoteViews build(Context ctx, int layout) {
